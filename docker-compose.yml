@@ -1,0 +1,93 @@
+version: '3.8'
+
+services:
+  # ========================================================================
+  # Backend Service
+  # ========================================================================
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: industrial-rag-backend
+    ports:
+      - "8000:8000"
+    environment:
+      - OLLAMA_BASE_URL=http://host.docker.internal:11434
+      - CHROMA_PERSIST_DIRECTORY=/data/chroma_db
+      - UPLOAD_DIR=/data/uploads
+      - LOG_LEVEL=INFO
+    volumes:
+      - rag_data:/data
+      - ./backend/app:/app/app
+    depends_on:
+      - ollama
+    networks:
+      - rag-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # ========================================================================
+  # Frontend Service
+  # ========================================================================
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: industrial-rag-frontend
+    ports:
+      - "8501:8501"
+    environment:
+      - API_BASE_URL=http://backend:8000
+    volumes:
+      - ./frontend:/app
+    depends_on:
+      - backend
+    networks:
+      - rag-network
+    restart: unless-stopped
+
+  # ========================================================================
+  # Ollama Service (Optional - use if running locally)
+  # ========================================================================
+  ollama:
+    image: ollama/ollama:latest
+    container_name: industrial-rag-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - rag-network
+    restart: unless-stopped
+    deploy:
+      resources:
+        devices:
+          - driver: nvidia
+            count: all
+            capabilities: [gpu]
+
+  # ========================================================================
+  # Tesseract OCR Service (for scanned PDFs)
+  # ========================================================================
+  tesseract:
+    image: ghcr.io/tesseract-ocr/tesseract:latest
+    container_name: industrial-rag-tesseract
+    volumes:
+      - tesseract_data:/data
+    networks:
+      - rag-network
+    restart: unless-stopped
+
+networks:
+  rag-network:
+    driver: bridge
+
+volumes:
+  rag_data:
+  ollama_data:
+  tesseract_data:
